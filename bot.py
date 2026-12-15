@@ -84,7 +84,7 @@ def main():
 
     app.add_handler(conv_handler)
 
-    print("Bot de acesso ATLAS PRIME rodando...")
+    print("Bot de acesso milhandoadois rodando...")
     app.run_polling()
 
 

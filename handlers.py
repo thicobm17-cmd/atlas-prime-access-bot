@@ -139,7 +139,7 @@ def carregar_cotacao_cache():
 def montar_texto_cotacao(cache):
     trecho = cache.get("quotation_text") or ""
     return (
-        "Cotacao media mais recente registrada no Atlas Prime Controle.\n\n"
+        "Cotacao media mais recente registrada no milhandoadois | Acessos.\n\n"
         f"{trecho}"
     )
 
@@ -390,7 +390,7 @@ def montar_contato_suporte():
 
 def montar_texto_regional_inicial():
     return (
-        "Parabens por escolher a Atlas Prime.\n\n"
+        "Parabéns por escolher o milhandoadois.\n\n"
         "Sua compra foi confirmada com sucesso. A partir de agora, voce tera "
         "acesso aos alertas da sua regiao, com uma estrutura pensada para "
         "acompanhar oportunidades de forma mais organizada, rapida e pratica.\n\n"
@@ -398,7 +398,7 @@ def montar_texto_regional_inicial():
         "acompanhar. Assim que voce escolher, seu link de acesso sera enviado em "
         "seguida.\n\n"
         f"{montar_contato_suporte()}\n\n"
-        "Seja bem-vindo a Atlas Prime."
+        "Boas-vindas ao milhandoadois."
     )
 
 
@@ -408,14 +408,14 @@ def montar_texto_regional_final(regiao, link):
         "Seu acesso ao grupo da regiao escolhida esta abaixo:\n"
         f"{link}\n\n"
         f"{montar_contato_suporte()}\n\n"
-        "Seja bem-vindo a Atlas Prime."
+        "Boas-vindas ao milhandoadois."
     )
 
 
 def montar_texto_brasil(links):
     texto_links = "\n".join(links)
     return (
-        "Parabens por escolher a Atlas Prime.\n\n"
+        "Parabéns por escolher o milhandoadois.\n\n"
         "Sua compra foi confirmada com sucesso. Voce agora faz parte de uma "
         "estrutura criada para acompanhar oportunidades em escala nacional, com "
         "mais alcance, organizacao e agilidade no acesso as informacoes.\n\n"
@@ -423,13 +423,15 @@ def montar_texto_brasil(links):
         f"{texto_links}\n\n"
         "Entre nos grupos acima para comecar a acompanhar as oportunidades.\n\n"
         f"{montar_contato_suporte()}\n\n"
-        "Seja bem-vindo a Atlas Prime."
+        "Boas-vindas ao milhandoadois."
     )
 
 
 def montar_texto_vip(links_alerta):
+    whatsapp_texto = "Acesse a comunidade exclusiva no WhatsApp:\n" + (VIP_WHATSAPP_LINK or "link pendente de configuracao.")
+    documentos_texto = "Envie sua documentacao para validacao:\n" + (VIP_DOCUMENTOS_LINK or "link pendente de configuracao.")
     return (
-        "Parabens por escolher a Atlas Prime.\n\n"
+        "Parabéns por escolher o milhandoadois.\n\n"
         "Sua compra VIP foi confirmada com sucesso. Voce acaba de entrar em uma "
         "estrutura pensada para quem quer acompanhar oportunidades com mais "
         "organizacao, agilidade e suporte.\n\n"
@@ -437,11 +439,11 @@ def montar_texto_vip(links_alerta):
         f"{chr(10).join(links_alerta)}\n\n"
         "Para concluir sua ativacao VIP, siga estas etapas:\n"
         f"1. Entre nos grupos de alerta.\n"
-        f"2. {'Acesse a comunidade exclusiva no WhatsApp:\\n' + VIP_WHATSAPP_LINK if VIP_WHATSAPP_LINK else 'Acesse a comunidade exclusiva no WhatsApp:\\nlink pendente de configuracao.'}\n"
-        f"3. {'Envie sua documentacao para validacao:\\n' + VIP_DOCUMENTOS_LINK if VIP_DOCUMENTOS_LINK else 'Envie sua documentacao para validacao:\\nlink pendente de configuracao.'}\n\n"
+        f"2. {whatsapp_texto}\n"
+        f"3. {documentos_texto}\n\n"
         "A liberacao do balcao sera concluida apos a validacao documental.\n\n"
         f"{montar_contato_suporte()}\n\n"
-        "Seja bem-vindo a Atlas Prime."
+        "Boas-vindas ao milhandoadois."
     )
 
 
@@ -454,7 +456,7 @@ async def responder(update_or_query, texto, reply_markup=None):
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto = (
-        "Bem-vindo ao ATLAS PRIME.\n\n"
+        "Boas-vindas ao milhandoadois.\n\n"
         "Comandos disponiveis:\n"
         "/planos - ver os planos\n"
         "/liberar - liberar seu acesso apos a compra\n"
@@ -548,7 +550,7 @@ async def receber_email(update: Update, context: ContextTypes.DEFAULT_TYPE):
             [InlineKeyboardButton("Pinterest", callback_data="origem:Pinterest")],
         ]
         await update.message.reply_text(
-            "Antes de liberar, me diga por onde voce chegou ate o ATLAS PRIME:",
+            "Antes de liberar, me diga por onde você conheceu o milhandoadois:",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
         return ESCOLHENDO_ORIGEM
