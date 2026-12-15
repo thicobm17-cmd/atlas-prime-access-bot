@@ -83,20 +83,20 @@ def montar_mensagem_aprovacao_vip(link_balcao):
         "Seu acesso VIP foi aprovado e sua ativacao agora esta completa.\n\n"
         "Link de acesso ao balcao:\n"
         f"{link_balcao}\n\n"
-        "Regras do Balcao de Milhas Atlas Prime\n\n"
+        "Regras do Balcão de Milhas do milhandoadois\n\n"
         "1. O balcao e um ambiente exclusivo para clientes VIP com acesso ativo e validado.\n\n"
         "2. Este espaco foi criado para manter negociacoes e oportunidades de forma organizada, objetiva e segura entre os participantes.\n\n"
         "3. Sempre publique suas informacoes com clareza, incluindo programa, quantidade, valor e condicoes da operacao.\n\n"
         "4. Todas as negociacoes devem ser conduzidas com responsabilidade, transparencia e respeito.\n\n"
         "5. Nao serao permitidas mensagens enganosas, informacoes incompletas, spam, flood, repeticao excessiva ou qualquer conduta que prejudique o funcionamento do balcao.\n\n"
         "6. Assuntos que nao estejam relacionados ao objetivo do ambiente devem ser evitados.\n\n"
-        "7. A Atlas Prime nao participa diretamente das negociacoes realizadas entre os membros e nao se responsabiliza por acordos firmados entre as partes.\n\n"
+        "7. O milhandoadois não participa diretamente das negociacoes realizadas entre os membros e nao se responsabiliza por acordos firmados entre as partes.\n\n"
         "8. O uso de linguagem ofensiva, desrespeitosa ou qualquer comportamento inadequado podera resultar em advertencia, suspensao ou remocao do acesso.\n\n"
         "9. O acesso ao balcao pode ser cancelado a qualquer momento em caso de descumprimento das regras ou uso indevido do ambiente.\n\n"
         "10. Ao permanecer no balcao, o cliente declara estar ciente e de acordo com estas diretrizes.\n\n"
         "Se precisar de ajuda, suporte ou orientacao, fale comigo no Telegram:\n"
         f"{contato}\n\n"
-        "Seja bem-vindo a Atlas Prime."
+        "Boas-vindas ao milhandoadois."
     )
 
 
@@ -360,7 +360,7 @@ def job_notificar_vips_aprovados():
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Webhook ATLAS PRIME online.", 200
+    return "Webhook milhandoadois online.", 200
 
 
 if __name__ == "__main__":
