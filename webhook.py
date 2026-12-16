@@ -14,9 +14,14 @@ from utils import (
     identificar_plano,
     identificar_ciclo_por_valor,
 )
-import requests
+import hmac
 import os
+import re
 import unicodedata
+from decimal import Decimal, InvalidOperation
+from typing import Optional
+
+import requests
 
 app = Flask(__name__)
 
@@ -244,44 +249,88 @@ def enviar_para_crm(cliente):
         return False
 
 
+def assinatura_kiwify_valida(corpo: bytes, assinaturas: list, segredo: str) -> bool:
+    """Confira a assinatura do corpo original antes de interpretar qualquer evento."""
+    if len(assinaturas) != 1 or not re.fullmatch(r"[0-9a-fA-F]{40}", assinaturas[0]):
+        return False
+    esperada = hmac.new(segredo.encode("utf-8"), corpo, "sha1").hexdigest()
+    return hmac.compare_digest(esperada, assinaturas[0].lower())
+
+
+def objeto_kiwify(payload: dict, *nomes: str) -> dict:
+    return next(
+        (payload[nome] for nome in nomes if isinstance(payload.get(nome), dict)),
+        {},
+    )
+
+
+def valor_kiwify_brl(payload: dict, pedido: dict, assinatura: dict) -> Optional[Decimal]:
+    """Os valores documentados em Commissions são centavos; o legado usa reais."""
+    comissoes = objeto_kiwify(payload, "Commissions", "commissions")
+    valor_centavos = comissoes.get("product_base_price")
+    moeda = comissoes.get("product_base_price_currency")
+    if valor_centavos is None:
+        valor_centavos = comissoes.get("charge_amount")
+        moeda = comissoes.get("currency")
+    try:
+        if valor_centavos is not None:
+            if moeda != "BRL":
+                return None
+            valor = Decimal(str(valor_centavos))
+            if not valor.is_finite() or valor != valor.to_integral_value():
+                return None
+            valor /= 100
+        else:
+            bruto = pedido.get("full_price") or pedido.get("price") or assinatura.get("plan_price")
+            valor = Decimal(str(bruto).replace(",", "."))
+        return valor if valor.is_finite() and valor > 0 else None
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
 @app.route("/webhook/kiwify", methods=["POST"])
 def webhook_kiwify():
-    try:
-        data = request.get_json(silent=True) or {}
+    segredo = os.getenv("KIWIFY_WEBHOOK_SECRET")
+    if not segredo:
+        return jsonify({"ok": False, "erro": "webhook não configurado"}), 503
+    if not assinatura_kiwify_valida(request.get_data(cache=True), request.args.getlist("signature"), segredo):
+        return jsonify({"ok": False, "erro": "assinatura inválida"}), 401
 
-        customer = data.get("Customer", {}) or data.get("customer", {}) or {}
-        product = data.get("Product", {}) or data.get("product", {}) or {}
-        subscription = data.get("Subscription", {}) or data.get("subscription", {}) or {}
-        order = data.get("Order", {}) or data.get("order", {}) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"ok": False, "erro": "evento inválido"}), 400
+
+    # Autorizar pelo tipo E pelo estado. Outros eventos são reconhecidos mas não concedem acesso.
+    if data.get("webhook_event_type") != "order_approved" or data.get("order_status") != "paid":
+        return jsonify({"ok": True, "ignorado": True}), 200
+    if data.get("refunded_at"):
+        return jsonify({"ok": True, "ignorado": True}), 200
+
+    try:
+        customer = objeto_kiwify(data, "Customer", "customer")
+        product = objeto_kiwify(data, "Product", "product")
+        subscription = objeto_kiwify(data, "Subscription", "subscription")
+        order = objeto_kiwify(data, "Order", "order")
 
         nome = customer.get("full_name") or customer.get("name") or ""
-        email = customer.get("email") or ""
+        email = customer.get("email")
         telefone = customer.get("mobile") or customer.get("phone") or ""
+        if not isinstance(email, str) or not email.strip():
+            return jsonify({"ok": False, "erro": "email não encontrado no payload"}), 400
+        email = email.strip().lower()
 
-        product_name = product.get("name") or ""
-        amount = (
-            order.get("full_price")
-            or order.get("price")
-            or subscription.get("plan_price")
-            or 0
-        )
-
-        try:
-            amount = float(str(amount).replace(",", "."))
-        except Exception:
-            amount = 0.0
+        product_name = product.get("product_name") or product.get("name")
+        amount = valor_kiwify_brl(data, order, subscription)
+        if not isinstance(product_name, str) or amount is None:
+            return jsonify({"ok": False, "erro": "produto ou valor não reconhecido"}), 422
 
         plano = identificar_plano(product_name)
         ciclo = identificar_ciclo_por_valor(product_name, amount)
+        if plano not in {"regional", "brasil", "vip"} or ciclo not in {"mensal", "anual"}:
+            return jsonify({"ok": False, "erro": "plano ou ciclo não reconhecido"}), 422
 
         data_compra = hoje_str()
         vigencia_ate = calcular_vigencia(ciclo)
-
-        if not email:
-            return jsonify({
-                "ok": False,
-                "erro": "email não encontrado no payload"
-            }), 400
 
         status_inicial = "Aguardando validação" if plano == "vip" else "Aguardando liberação"
         verificacao_documental = "Pendente" if plano == "vip" else "Validado"
@@ -327,14 +376,11 @@ def webhook_kiwify():
             "ok": True,
             "plano": plano,
             "ciclo": ciclo,
-            "email": email
         }), 200
 
-    except Exception as e:
-        return jsonify({
-            "ok": False,
-            "erro": str(e)
-        }), 500
+    except Exception as exc:
+        app.logger.error("Falha ao processar evento Kiwify (%s)", type(exc).__name__)
+        return jsonify({"ok": False, "erro": "falha ao processar evento"}), 500
 
 
 @app.route("/jobs/notificar-vips-aprovados", methods=["POST"])
