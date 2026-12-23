@@ -24,6 +24,11 @@ from config import (
 from database import add_or_update_cliente, get_cliente_by_email
 import requests
 import unicodedata
+import re
+import os
+import logging
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 PEDINDO_EMAIL = 1
 ESCOLHENDO_ORIGEM = 2
@@ -88,58 +93,96 @@ def normalizar_texto_livre(texto):
     )
 
 
+COTACAO_OWNER_ID = int(os.getenv("MD2_COTACAO_OWNER_ID", "0"))
+COTACAO_SOURCE_ID = int(os.getenv("MD2_COTACAO_SOURCE_ID", "0"))
+COTACAO_TZ = ZoneInfo("America/Recife")
+COTACAO_LINHA = re.compile(r"^\s*[•●▪◦-]?\s*R\$\s*\d+(?:\.\d{3})*,\d{2}\s*[-–—]\s*(\S.*?)\s*$")
+COTACAO_TITULO = re.compile(r"\bcotacao (?:media )?do dia anterior\b")
+
+
 def extrair_trecho_cotacao(texto):
-    if not texto:
+    """Mantém todas as seções e preços, sem copiar o anúncio comercial final."""
+    linhas = [linha.rstrip() for linha in str(texto or "").splitlines()]
+    inicio = next((i for i, linha in enumerate(linhas)
+                   if COTACAO_TITULO.search(normalizar_texto_livre(linha))), None)
+    if inicio is None:
         return None
-
-    linhas = [linha.rstrip() for linha in texto.splitlines()]
-    inicio = None
-    fim = None
-
-    for indice, linha in enumerate(linhas):
-        linha_normalizada = normalizar_texto_livre(linha)
-        if inicio is None and "dia anterior" in linha_normalizada:
-            inicio = indice
-        if "avianca" in linha_normalizada:
-            fim = indice
-
-    if inicio is None or fim is None or fim < inicio:
+    fim = next((i for i in range(inicio + 1, len(linhas))
+                if "nota:" in normalizar_texto_livre(linhas[i])), None)
+    if fim is None:
         return None
-
-    trecho = "\n".join(linha for linha in linhas[inicio:fim + 1] if linha.strip())
-    return trecho.strip() or None
+    trecho = linhas[inicio:fim]
+    programas = []
+    for linha in trecho:
+        match = COTACAO_LINHA.fullmatch(linha)
+        if match:
+            programas.append(normalizar_texto_livre(match.group(1)))
+        elif "R$" in linha:
+            return None
+    if not programas or len(set(programas)) != len(programas):
+        return None
+    # A fonte possui uma nota de metodologia depois da última seção.
+    # Incluir a nota, sem publicidade posterior.
+    nota = [linhas[fim]]
+    for linha in linhas[fim + 1:]:
+        if not linha.strip() or "venha participar" in normalizar_texto_livre(linha):
+            break
+        nota.append(linha)
+    return "\n".join(trecho + nota).strip()
 
 
 def mensagem_parece_cotacao(texto):
-    texto_normalizado = normalizar_texto_livre(texto)
-    return (
-        "dia anterior" in texto_normalizado
-        and "avianca" in texto_normalizado
-        and "latam" in texto_normalizado
-    )
+    return bool(COTACAO_TITULO.search(normalizar_texto_livre(texto)))
+
+
+def data_cotacao_oficial(update):
+    msg = update.effective_message
+    chat = update.effective_chat
+    user = update.effective_user
+    if not msg or not chat or not user or user.id != COTACAO_OWNER_ID:
+        return None
+    if chat.id != GROUP_CONTROLE and chat.type != "private":
+        return None
+    origem = getattr(msg, "forward_origin", None)
+    if not origem or origem.type != "user":
+        return None
+    autor = getattr(origem, "sender_user", None)
+    data = getattr(origem, "date", None)
+    if not autor or autor.id != COTACAO_SOURCE_ID or not autor.is_bot:
+        return None
+    if not isinstance(data, datetime) or data.tzinfo is None:
+        return None
+    dia = data.astimezone(COTACAO_TZ).date()
+    return dia.isoformat() if dia == datetime.now(COTACAO_TZ).date() else None
 
 
 def salvar_cotacao_cache(payload):
-    QUOTATION_CACHE_FILE.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    temporario = QUOTATION_CACHE_FILE.with_suffix(".tmp")
+    temporario.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporario.replace(QUOTATION_CACHE_FILE)
 
 
 def carregar_cotacao_cache():
-    if not QUOTATION_CACHE_FILE.exists():
-        return None
-
     try:
         return json.loads(QUOTATION_CACHE_FILE.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
         return None
 
 
 def montar_texto_cotacao(cache):
     trecho = cache.get("quotation_text") or ""
+    data = cache.get("bulletin_date")
+    if not data:
+        return "Ainda não tenho uma cotação completa e verificada. Aguarde a atualização."
+    try:
+        dia = datetime.fromisoformat(data).date()
+    except ValueError:
+        return "Ainda não tenho uma cotação completa e verificada. Aguarde a atualização."
+    hoje = datetime.now(COTACAO_TZ).date()
+    aviso = "" if dia == hoje else "⚠️ Ainda não recebemos o boletim de hoje.\n\n"
     return (
-        "Cotacao media mais recente registrada no Atlas Prime Controle.\n\n"
+        f"{aviso}📊 COTAÇÃO MD2 | Boletim de {dia:%d/%m/%Y}\n"
+        "Fonte: Balcão de Milhas. Valores por milheiro, sem acréscimo.\n\n"
         f"{trecho}"
     )
 
@@ -498,23 +541,29 @@ async def cotacao(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def capturar_cotacao_controle(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
-    if not message or update.effective_chat.id != GROUP_CONTROLE:
+    dia = data_cotacao_oficial(update)
+    if not dia:
         return
-
     texto = message.text or message.caption or ""
-    if not texto or not mensagem_parece_cotacao(texto):
-        return
-
     trecho = extrair_trecho_cotacao(texto)
     if not trecho:
+        logging.getLogger(__name__).warning("COTACAO_MD2 boletim incompleto recusado; dia=%s", dia)
         return
-
+    total = sum(bool(COTACAO_LINHA.fullmatch(linha)) for linha in trecho.splitlines())
     payload = {
         "message_id": message.message_id,
         "chat_id": update.effective_chat.id,
+        "bulletin_date": dia,
         "quotation_text": trecho,
+        "program_count": total,
     }
+    atual = carregar_cotacao_cache() or {}
+    if atual.get("bulletin_date") == dia and atual.get("quotation_text") == trecho:
+        return
     salvar_cotacao_cache(payload)
+    logging.getLogger(__name__).info("COTACAO_MD2 dia=%s programas=%s", dia, total)
+    if update.effective_chat.type == "private":
+        await message.reply_text(f"✅ Cotação MD2 atualizada: {total} programas.")
 
 
 async def liberar(update: Update, context: ContextTypes.DEFAULT_TYPE):
