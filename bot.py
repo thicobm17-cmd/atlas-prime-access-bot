@@ -17,6 +17,7 @@ from handlers import (
     planos,
     cotacao,
     capturar_cotacao_controle,
+    COTACAO_OWNER_ID,
     liberar,
     receber_email,
     status,
@@ -62,6 +63,14 @@ def main():
     app.add_handler(
         MessageHandler(
             filters.Chat(chat_id=GROUP_CONTROLE) & (filters.TEXT | filters.CAPTION),
+            capturar_cotacao_controle,
+        )
+    )
+
+    app.add_handler(
+        MessageHandler(
+            filters.ChatType.PRIVATE & filters.User(user_id=COTACAO_OWNER_ID)
+            & filters.Regex(r"(?i)COTAÇÃO (?:MÉDIA )?DO DIA ANTERIOR"),
             capturar_cotacao_controle,
         )
     )
